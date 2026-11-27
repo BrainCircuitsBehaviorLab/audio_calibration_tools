@@ -83,6 +83,43 @@ calibration, set the amplitude/volume so the loudest tone stays below distortion
 - **Playback Pi**: the WAVs are 192 kHz, so the DAC Pro can reproduce up to ~40 kHz; the amplifier and
   speaker must also reach 40 kHz for the top of the curve to mean anything.
 
+## Lab equipment and settings
+### System 1 (in use): PCB 378A06 + PCB 482C15 + USB-1608GX
+| Part | Model / serial | From its calibration certificate |
+|---|---|---|
+| Microphone system | PCB **378A06**, SN **132931** (capsule 377A06 SN 177460 + preamp 426E01 SN 051949), ½" free-field, ICP | **14.02 mV/Pa** @ 251.2 Hz (−37.06 dB re 1 V/Pa), 17 Nov 2017. Free-field response at 0°: within +0.7 / −1.2 dB up to 40 kHz, so no frequency correction is needed |
+| Signal conditioner | PCB **482C15**, SN **LW3128**, 4 channels | gain x1 = 1.000, x10 = 10.005–10.008, x100 = 99.8–99.9 (11 Sep 2017). Gain is set by a jumper inside the box |
+| DAQ | MCC USB-1608GX | wiring: signal → **CH0H**, shield → **AGND**, wire bridge **CH0L–AGND** (works in SE and DIFF) |
+
+Settings in spl_meter.py (the program defaults are the x1 column):
+
+| Field | 482C15 at **x1** (default) | 482C15 at **x10** |
+|---|---|---|
+| Mic sensitivity (mV/Pa) | **14.02** | **140.3** |
+| Range (±V) | 1 | 1 (up to ~105 dB SPL) or 2 |
+| Input mode / Channel | SE / 0 | SE / 0 |
+| Sample rate (S/s) | 200000 | 200000 |
+
+- Don't use x100: the conditioner's bandwidth drops to ~17 kHz (−5 %).
+- x10 is better for quiet-to-moderate sounds (50–90 dB SPL): 10× more signal above the DAQ's own noise,
+  and still < 0.5 dB loss at 40 kHz. x1 for loud sounds.
+- Not sure which gain the jumper is on? With 14.02, a quiet room reads ~30–45 dB and a normal voice at 1 m
+  ~55–65 dB. If everything reads ~20 dB too high, it is at x10: use 140.3.
+- **Point the microphone straight at the speaker, with the grid on.** It is a free-field mic: sound from the
+  side reads low above ~5 kHz (≈ −9 dB at 20 kHz, −14 dB at 40 kHz at 90°).
+- The certificates are from 2017. These mics are very stable, but check with a ½" calibrator (94 dB, 1 kHz)
+  when you can: *Calibrate* should give ≈ 14 mV/Pa (x1) or ≈ 140 mV/Pa (x10).
+- If a Pi already has `~/.spl_meter.json` from earlier runs, those saved values override the defaults.
+  Type the values above once in the GUI, or delete that file.
+
+### System 2 (spare): ACO Pacific 4012 + PS9200 (+ TDT MA3) + USB-1608GX
+- Preamp ACO **4012**, SN 2050520-2: repaired and in spec (ACO certificate, 27 Jul 2016).
+- The same certificate says the microphone ACO **7017**, SN **9606**, was **defective (damaged diaphragm)**.
+  Check the serial number on the capsule that is mounted before using this system.
+- Wiring: CH0H + AGND, **no** CH0L–AGND bridge, so use **SE** mode only (or add the bridge).
+- TDT MA3 (optional extra gain): keep **BIAS off**. Include it when you calibrate, because its gain accuracy
+  is ±1 dB.
+
 ## Install — meter Pi (Raspberry Pi OS / Ubuntu)
 ```bash
 # 1) MCC library (UL for Linux)
