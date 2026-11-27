@@ -18,6 +18,8 @@ without hardware.
 
 Run:  python3 spl_meter.py          (real DAQ)
       python3 spl_meter.py --sim    (simulated signal)
+      python3 spl_meter.py --touch  (full screen, big buttons, settings in a separate window;
+                                     for a small touchscreen; can be combined with --sim)
 """
 import json, os, sys, threading, time, csv
 import numpy as np
@@ -221,12 +223,29 @@ def main():
         try: cfg.update(json.load(open(CONFIG_PATH)))
         except Exception: pass
     sim = "--sim" in sys.argv
-    try:
-        daq = open_backend(cfg, sim)
-    except Exception as e:
-        tk.Tk().withdraw(); messagebox.showerror("DAQ", str(e)); return
+    touch = "--touch" in sys.argv
 
-    root = tk.Tk(); root.title(f"SPL meter — {daq.name}")
+    root = tk.Tk(); root.withdraw()
+    while True:                      # DAQ unplugged at start-up: offer Retry instead of quitting
+        try:
+            daq = open_backend(cfg, sim); break
+        except Exception as e:
+            if not messagebox.askretrycancel(
+                    "DAQ", f"{e}\n\nConnect the USB-1608GX and press Retry.", parent=root):
+                root.destroy(); return
+    root.deiconify(); root.title(f"SPL meter — {daq.name}")
+
+    if touch:
+        import tkinter.font as tkfont
+        for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"):
+            tkfont.nametofont(name).configure(size=16)
+        style = ttk.Style(root)
+        style.configure("TButton", padding=(12, 14))
+        style.configure("TCheckbutton", padding=8)
+        matplotlib.rcParams["font.size"] = 12
+        root.attributes("-fullscreen", True)
+        root.bind("<Escape>", lambda e: root.attributes("-fullscreen", False))
+
     vars_ = {}
     fields = [("Channel", "channel", int), ("Input mode (SE/DIFF)", "input_mode", str),
               ("Range (±V: 10/5/2/1)", "range_v", float), ("Sample rate (S/s)", "rate", int),
@@ -237,15 +256,23 @@ def main():
               ("Calibrator level (dB)", "calibrator_db", float),
               ("Tones per octave", "steps_per_oct", int), ("Tone length (s)", "tone_s", float),
               ("Gap between tones (s)", "gap_s", float)]
-    frm = ttk.Frame(root, padding=8); frm.grid(row=0, column=0, sticky="ns")
+    if touch:                        # settings live in their own full-screen window
+        setwin = tk.Toplevel(root); setwin.title("Settings"); setwin.withdraw()
+        frm = ttk.Frame(setwin, padding=16); frm.pack(fill="both", expand=True)
+        rows = 8                     # two columns of label + entry
+    else:
+        frm = ttk.Frame(root, padding=8); frm.grid(row=0, column=0, sticky="ns")
+        rows = len(fields)
     for i, (label, key, typ) in enumerate(fields):
-        ttk.Label(frm, text=label).grid(row=i, column=0, sticky="w")
+        r, c = i % rows, 2 * (i // rows)
+        ttk.Label(frm, text=label).grid(row=r, column=c, sticky="w", padx=(16 if c else 0, 6))
         v = tk.StringVar(value=str(cfg[key])); vars_[key] = (v, typ)
-        ttk.Entry(frm, textvariable=v, width=12).grid(row=i, column=1, pady=1)
+        ttk.Entry(frm, textvariable=v, width=10 if touch else 12).grid(
+            row=r, column=c + 1, pady=4 if touch else 1)
 
     per_hz_var = tk.BooleanVar(value=bool(cfg["per_hz"]))
     ttk.Checkbutton(frm, text="White-noise curve per Hz (flat = flat speaker)", variable=per_hz_var).grid(
-        row=len(fields), column=0, columnspan=2, sticky="w", pady=4)
+        row=rows, column=0, columnspan=4, sticky="w", pady=4)
 
     def read_cfg():
         for key, (v, typ) in vars_.items():
@@ -256,27 +283,41 @@ def main():
         json.dump({k: cfg[k] for k in DEFAULTS}, open(CONFIG_PATH, "w"), indent=1)
 
     big = tk.StringVar(value="— dB SPL"); info = tk.StringVar(value="Ready")
-    ttk.Label(root, textvariable=big, font=("Helvetica", 40, "bold")).grid(row=1, column=0, columnspan=2)
-    ttk.Label(root, textvariable=info).grid(row=2, column=0, columnspan=2)
-
-    fig = Figure(figsize=(7, 4.2), dpi=100); ax = fig.add_subplot(111)
-    canvas = FigureCanvasTkAgg(fig, master=root); canvas.get_tk_widget().grid(row=0, column=1, padx=8)
+    try: fig = Figure(figsize=(7, 4.2), dpi=100, layout="constrained"); constrained = True
+    except TypeError: fig = Figure(figsize=(7, 4.2), dpi=100); constrained = False  # matplotlib < 3.6
+    ax = fig.add_subplot(111)
+    canvas = FigureCanvasTkAgg(fig, master=root)
+    btns = ttk.Frame(root, padding=6)
+    if touch:                        # number + status on top, plot fills the middle, buttons below
+        sw = root.winfo_screenwidth()
+        ttk.Label(root, textvariable=big, font=("Helvetica", 52, "bold")).grid(row=0, column=0)
+        ttk.Label(root, textvariable=info, wraplength=sw - 40, justify="center").grid(row=1, column=0)
+        canvas.get_tk_widget().grid(row=2, column=0, sticky="nsew", padx=8)
+        btns.grid(row=3, column=0, sticky="ew")
+        root.rowconfigure(2, weight=1); root.columnconfigure(0, weight=1)
+    else:
+        ttk.Label(root, textvariable=big, font=("Helvetica", 40, "bold")).grid(row=1, column=0, columnspan=2)
+        ttk.Label(root, textvariable=info).grid(row=2, column=0, columnspan=2)
+        canvas.get_tk_widget().grid(row=0, column=1, padx=8)
+        btns.grid(row=3, column=0, columnspan=2)
     last_curve = {"data": None}
 
-    btns = ttk.Frame(root, padding=6); btns.grid(row=3, column=0, columnspan=2)
-    buttons = []
+    buttons = []                     # disabled while recording
     def busy(flag):
         for b in buttons: b.config(state="disabled" if flag else "normal")
 
+    def error(title, msg):
+        messagebox.showerror(title, msg, parent=setwin if touch and setwin.winfo_viewable() else root)
+
     def run_bg(fn):
         try: read_cfg()
-        except Exception as e: messagebox.showerror("Settings", str(e)); return
+        except Exception as e: error("Settings", str(e)); return
         busy(True)
         def worker():
             try: fn()
             except Exception as e:
                 msg = str(e)
-                root.after(0, lambda: messagebox.showerror("Error", msg))
+                root.after(0, lambda: error("Error", msg))
             finally:
                 root.after(0, lambda: busy(False))
         threading.Thread(target=worker, daemon=True).start()
@@ -308,7 +349,8 @@ def main():
         ax.clear(); ax.semilogx(fr, db, "o-", ms=3)
         ax.set_xlabel("Frequency (Hz)"); ax.set_ylabel(ylabel); ax.set_title(title)
         ax.grid(True, which="both", alpha=.3); ax.set_xlim(cfg["f_min"], cfg["f_max"])
-        fig.tight_layout(); canvas.draw()
+        if not constrained: fig.tight_layout()
+        canvas.draw()
 
     def do_curve_external():
         root.after(0, lambda: info.set(
@@ -327,7 +369,7 @@ def main():
         T = len(freqs) * (cfg["tone_s"] + cfg["gap_s"]) + 8.0
         cfg["_sim"] = "tones"
         root.after(0, lambda: info.set(
-            f"Recording {T:.0f} s: start 'Stepped tones' on the player now ({len(freqs)} tones)…"))
+            f"Recording {T:.0f} s: start stepped_tones.wav on the playback Pi now ({len(freqs)} tones)…"))
         v = daq.acquire(T); cfg["_sim"] = None
         fs = cfg.get("rate_actual", cfg["rate"])
         res = tones_from_recording(to_pascal(v, cfg), fs, freqs, cfg["tone_s"])
@@ -340,24 +382,47 @@ def main():
 
     def save_csv():
         if last_curve["data"] is None:
-            messagebox.showinfo("CSV", "No curve yet."); return
-        fn = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+            messagebox.showinfo("CSV", "No curve yet.", parent=root); return
+        fn = filedialog.asksaveasfilename(parent=root, defaultextension=".csv",
+                                          filetypes=[("CSV", "*.csv")])
         if fn:
             with open(fn, "w", newline="") as fh:
                 w = csv.writer(fh); w.writerow(["frequency_hz", "db_spl"])
                 w.writerows(last_curve["data"].tolist())
 
-    for text, fn in [("Measure dB", lambda: run_bg(do_measure)),
-                     ("Calibrate (calibrator)", lambda: run_bg(do_calibrate)),
-                     ("Curve: white noise", lambda: run_bg(do_curve_external)),
-                     ("Curve: stepped tones", lambda: run_bg(do_curve_tones)),
-                     ("Save CSV", save_csv)]:
-        b = ttk.Button(btns, text=text, command=fn); b.pack(side="left", padx=4); buttons.append(b)
-    buttons.pop()  # "Save CSV" stays enabled
-
     def on_close():
         if hasattr(daq, "close"): daq.close()
         root.destroy()
+
+    actions = [("Measure dB", lambda: run_bg(do_measure)),
+               ("Calibrate (calibrator)", lambda: run_bg(do_calibrate)),
+               ("Curve: white noise", lambda: run_bg(do_curve_external)),
+               ("Curve: stepped tones", lambda: run_bg(do_curve_tones))]
+    if not touch:
+        for text, fn in actions:
+            b = ttk.Button(btns, text=text, command=fn); b.pack(side="left", padx=4); buttons.append(b)
+        ttk.Button(btns, text="Save CSV", command=save_csv).pack(side="left", padx=4)
+    else:
+        def open_settings():
+            setwin.deiconify(); setwin.attributes("-fullscreen", True)
+            setwin.lift(); setwin.focus_force()
+        def close_settings():
+            try: read_cfg()
+            except Exception as e: error("Settings", str(e)); return
+            setwin.attributes("-fullscreen", False); setwin.withdraw()
+        ttk.Button(frm, text="✓ Save and close", command=close_settings).grid(
+            row=rows + 1, column=0, columnspan=4, sticky="ew", pady=(16, 0))
+        setwin.protocol("WM_DELETE_WINDOW", close_settings)
+        short = {"Calibrate (calibrator)": "Calibrate", "Curve: white noise": "Noise curve",
+                 "Curve: stepped tones": "Tone curve"}
+        ncol = 4 if sw >= 1000 else 3
+        items = [(short.get(t, t), fn, True) for t, fn in actions] + [
+            ("Save CSV", save_csv, False), ("⚙ Settings", open_settings, True), ("✕ Quit", on_close, False)]
+        for i, (text, fn, lock) in enumerate(items):
+            b = ttk.Button(btns, text=text, command=fn)
+            b.grid(row=i // ncol, column=i % ncol, sticky="nsew", padx=4, pady=4)
+            if lock: buttons.append(b)
+        for c in range(ncol): btns.columnconfigure(c, weight=1)
     root.protocol("WM_DELETE_WINDOW", on_close)
     root.mainloop()
 

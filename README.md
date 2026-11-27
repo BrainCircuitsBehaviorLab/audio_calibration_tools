@@ -5,6 +5,7 @@
 | `spl_meter.py` | **Meter Pi** (in the box with the USB-1608GX and the mic) | measures dB, calibrates the mic, response curves, CSV |
 | `wavs/white_noise.wav`, `wavs/stepped_tones.wav` | **Playback Pi** (the system being calibrated, with the Raspberry Pi DAC Pro) | test signals, played with `aplay` |
 | `make_wavs.py` | any computer | regenerates the WAVs (only needed to change their settings) |
+| `install_autostart.sh` | Meter Pi | starts `spl_meter.py --touch` automatically when the Pi boots |
 
 Meter and playback are **not synchronised**; you just start one and then the other (details below).
 
@@ -139,6 +140,38 @@ python3 -m venv --system-site-packages ~/splenv
 # 3) Run
 ~/splenv/bin/python spl_meter.py
 ```
+A Raspberry Pi 4 (2 GB or more) is enough; use 64-bit Raspberry Pi OS and the official 5 V / 3 A supply.
+
+## Touchscreen in the box (meter Pi)
+Meant for a Pi inside the calibration box with the official **Raspberry Pi Touch Display 2** (7", DSI) and
+no permanent keyboard or mouse.
+
+**Touch mode:** `~/splenv/bin/python spl_meter.py --touch` (add `--sim` to try it without the DAQ).
+- Full screen. The dB number and status are at the top, the plot in the middle and big buttons at the bottom:
+  Measure dB · Calibrate · Noise curve · Tone curve · Save CSV · ⚙ Settings · ✕ Quit.
+- The settings are in their own screen (**⚙ Settings**). **✓ Save and close** checks and saves them.
+  Typing on the touchscreen is awkward, so keep a small wireless keyboard with touchpad in the box for when
+  you change values. Day-to-day measuring only needs the buttons.
+- Esc leaves full screen.
+- If the USB-1608GX is not connected when the program starts, it asks you to connect it and press **Retry**
+  (it does not just close).
+
+**Start automatically at boot:**
+```bash
+cd ~/audio_calibration_tools          # wherever the repo is
+./install_autostart.sh                # also adds "SPL meter" to the desktop menu
+./install_autostart.sh --remove       # undo
+```
+It uses `~/splenv/bin/python`. Use `PYTHON=/path/to/python ./install_autostart.sh` for another one.
+Also set, once:
+- `sudo raspi-config` → *System Options* → *Boot / Auto Login* → **Desktop Autologin** (so the desktop,
+  and with it the program, starts without typing a password).
+- `sudo raspi-config` → *Display Options* → **Screen Blanking: off** (so the screen does not go black).
+- Touch Display 2 is portrait by default: rotate it to landscape in *Preferences → Screen Configuration*
+  (right-click the screen → Orientation). The layout also works in portrait.
+
+If it does not start on its own after a reboot, check that `~/.config/autostart/spl_meter.desktop` exists
+and run the `Exec=` line from that file in a terminal to see the error.
 
 ## Install — playback Pi
 Nothing to install: copy the `wavs/` folder (or clone the repo) and use `aplay` as above.
