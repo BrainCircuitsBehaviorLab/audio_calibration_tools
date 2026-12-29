@@ -5,6 +5,7 @@
 | `spl_meter.py` | **Meter Pi** (in the box with the USB-1608GX and the mic) | measures dB, calibrates the mic, response curves, CSV |
 | `wavs/white_noise.wav`, `wavs/stepped_tones.wav` | **Playback Pi** (the system being calibrated, with the Raspberry Pi DAC Pro) | test signals, played with `aplay` |
 | `make_wavs.py` | any computer | regenerates the WAVs (only needed to change their settings) |
+| `install.sh` | Meter Pi | installs everything with one command (see Install) |
 | `install_autostart.sh` | Meter Pi | starts `spl_meter.py --touch` automatically when the Pi boots |
 
 Meter and playback are **not synchronised**; you just start one and then the other (details below).
@@ -121,26 +122,21 @@ Settings in spl_meter.py (the program defaults are the x1 column):
 - TDT MA3 (optional extra gain): keep **BIAS off**. Include it when you calibrate, because its gain accuracy
   is ±1 dB.
 
-## Install — meter Pi (Raspberry Pi OS / Ubuntu)
+## Install — meter Pi (Raspberry Pi OS)
+A Raspberry Pi 4 (2 GB or more) is enough; use **64-bit Raspberry Pi OS with desktop** (not Lite) and the
+official 5 V / 3 A supply. With internet, as your normal user (no `sudo`):
 ```bash
-# 1) MCC library (UL for Linux)
-sudo apt-get update
-sudo apt-get install -y gcc g++ make libusb-1.0-0-dev
-wget -N https://github.com/mccdaq/uldaq/releases/download/v1.2.2/libuldaq-1.2.2.tar.bz2
-tar -xvjf libuldaq-1.2.2.tar.bz2
-cd libuldaq-1.2.2 && ./configure && make && sudo make install && cd ..
-sudo ldconfig
-# unplug and re-plug the USB-1608GX after installing (udev rules)
-
-# 2) Python packages
-sudo apt-get install -y python3-tk python3-numpy python3-scipy python3-matplotlib
-python3 -m venv --system-site-packages ~/splenv
-~/splenv/bin/pip install uldaq
-
-# 3) Run
-~/splenv/bin/python spl_meter.py
+git clone https://github.com/BrainCircuitsBehaviorLab/audio_calibration_tools.git ~/audio_calibration_tools
+~/audio_calibration_tools/install.sh
+sudo reboot
 ```
-A Raspberry Pi 4 (2 GB or more) is enough; use 64-bit Raspberry Pi OS and the official 5 V / 3 A supply.
+[install.sh](install.sh) updates the system, installs the MCC library (UL for Linux) and the Python packages
+(in `~/splenv`), turns on desktop auto-login, turns off screen blanking and runs `install_autostart.sh`.
+After the reboot the meter opens by itself. It is safe to run again, e.g. to update:
+```bash
+cd ~/audio_calibration_tools && git pull && ./install.sh
+```
+Run it by hand: `~/splenv/bin/python spl_meter.py` (add `--sim` to try it without the DAQ).
 
 ## Touchscreen in the box (meter Pi)
 Meant for a Pi inside the calibration box with the official **Raspberry Pi Touch Display 2** (7", DSI) and
@@ -156,17 +152,15 @@ no permanent keyboard or mouse.
 - If the USB-1608GX is not connected when the program starts, it asks you to connect it and press **Retry**
   (it does not just close).
 
-**Start automatically at boot:**
+**Start automatically at boot:** `install.sh` already sets this up. To change only this:
 ```bash
-cd ~/audio_calibration_tools          # wherever the repo is
+cd ~/audio_calibration_tools
 ./install_autostart.sh                # also adds "SPL meter" to the desktop menu
 ./install_autostart.sh --remove       # undo
 ```
 It uses `~/splenv/bin/python`. Use `PYTHON=/path/to/python ./install_autostart.sh` for another one.
-Also set, once:
-- `sudo raspi-config` → *System Options* → *Boot / Auto Login* → **Desktop Autologin** (so the desktop,
-  and with it the program, starts without typing a password).
-- `sudo raspi-config` → *Display Options* → **Screen Blanking: off** (so the screen does not go black).
+It needs desktop auto-login (`sudo raspi-config` → *System Options* → *Boot / Auto Login*).
+
 - Touch Display 2 is portrait by default: rotate it to landscape in *Preferences → Screen Configuration*
   (right-click the screen → Orientation). The layout also works in portrait.
 
