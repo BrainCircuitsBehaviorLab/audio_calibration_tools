@@ -4,8 +4,6 @@ SPL meter + frequency response for an MCC USB-1608G/GX + measurement microphone.
 
 Buttons
   - Measure dB:      records for X s and shows the average level (Leq, dB SPL, unweighted).
-  - Calibrate:       with an acoustic calibrator (e.g. 94 dB @ 1 kHz) on the mic, computes the
-                     microphone sensitivity (V/Pa) and saves it.
   - Response curve (the sound is played by the system under test, e.g. the WAVs from make_wavs.py):
                      * "white noise": records while white noise plays and plots the spectrum
                        in 1/12-octave bands;
@@ -18,8 +16,9 @@ without hardware.
 
 Run:  python3 spl_meter.py          (real DAQ)
       python3 spl_meter.py --sim    (simulated signal)
-      python3 spl_meter.py --touch  (full screen, big buttons, settings in a separate window;
-                                     for a small touchscreen; can be combined with --sim)
+      python3 spl_meter.py --touch  (full screen, big buttons, settings in a separate window
+                                     with a numeric keypad; for a small touchscreen; can be
+                                     combined with --sim)
 """
 import json, os, sys, threading, time, csv
 import numpy as np
@@ -38,7 +37,6 @@ DEFAULTS = {
     "highpass_hz": 20.0,         # removes DC/drift before computing the level
     "curve_duration_s": 5.0,     # recording time for the external-source curve
     "f_min": 100.0, "f_max": 40000.0,
-    "calibrator_db": 94.0,
     "steps_per_oct": 6,          # stepped tones: same values as in make_wavs.py
     "tone_s": 0.5,
     "gap_s": 0.2,
@@ -210,6 +208,48 @@ def tone_level(p, fs, f0, rel_bw=0.05):
 # --------------------------------------------------------------------------------------
 # GUI
 # --------------------------------------------------------------------------------------
+def numeric_keypad(window, label, var, typ):
+    """On-screen number pad covering `window`; OK writes the value into `var`.
+    (The Raspberry Pi on-screen keyboard does not pop up for Tk programs.)"""
+    import tkinter as tk
+    from tkinter import ttk
+
+    cover = ttk.Frame(window); cover.place(x=0, y=0, relwidth=1, relheight=1)
+    pad = ttk.Frame(cover); pad.place(relx=0.5, rely=0.5, anchor="center")
+    text = tk.StringVar(value=var.get())
+    ttk.Label(pad, text=label).grid(row=0, column=0, columnspan=3)
+    entry = ttk.Entry(pad, textvariable=text, width=14, justify="center")
+    entry.grid(row=1, column=0, columnspan=3, sticky="ew", pady=8)
+    entry.select_range(0, "end"); entry.icursor("end"); entry.focus_set()
+    message = ttk.Label(pad, text=""); message.grid(row=7, column=0, columnspan=3)
+
+    def delete_selection():
+        if not entry.selection_present(): return False
+        entry.delete("sel.first", "sel.last"); return True
+    def type_key(ch):                 # the first key replaces the old (selected) value
+        delete_selection(); entry.insert("insert", ch)
+    def backspace():
+        if not delete_selection() and entry.index("insert") > 0:
+            entry.delete(entry.index("insert") - 1)
+    def accept(event=None):
+        value = text.get().strip().replace(",", ".")
+        try: typ(value)
+        except ValueError:
+            message.config(text="Not a valid number"); return
+        var.set(value); cover.destroy()
+
+    for i, ch in enumerate("789456123.0⌫"):
+        cmd = backspace if ch == "⌫" else (lambda ch=ch: type_key(ch))
+        ttk.Button(pad, text=ch, width=5, command=cmd, takefocus=False).grid(
+            row=2 + i // 3, column=i % 3, sticky="nsew", padx=3, pady=3)
+    ttk.Button(pad, text="Cancel", width=5, command=cover.destroy).grid(
+        row=6, column=0, sticky="nsew", padx=3, pady=(10, 3))
+    ttk.Button(pad, text="OK", command=accept).grid(
+        row=6, column=1, columnspan=2, sticky="nsew", padx=3, pady=(10, 3))
+    entry.bind("<Return>", accept)
+    entry.bind("<Escape>", lambda e: cover.destroy())
+    return cover
+
 def main():
     import tkinter as tk
     from tkinter import ttk, messagebox, filedialog
@@ -253,7 +293,6 @@ def main():
               ("Measure time (s)", "duration_s", float), ("High-pass (Hz)", "highpass_hz", float),
               ("White-noise record time (s)", "curve_duration_s", float),
               ("Curve f min (Hz)", "f_min", float), ("Curve f max (Hz)", "f_max", float),
-              ("Calibrator level (dB)", "calibrator_db", float),
               ("Tones per octave", "steps_per_oct", int), ("Tone length (s)", "tone_s", float),
               ("Gap between tones (s)", "gap_s", float)]
     if touch:                        # settings live in their own full-screen window
@@ -267,12 +306,26 @@ def main():
         r, c = i % rows, 2 * (i // rows)
         ttk.Label(frm, text=label).grid(row=r, column=c, sticky="w", padx=(16 if c else 0, 6))
         v = tk.StringVar(value=str(cfg[key])); vars_[key] = (v, typ)
-        ttk.Entry(frm, textvariable=v, width=10 if touch else 12).grid(
-            row=r, column=c + 1, pady=4 if touch else 1)
+        if key == "input_mode":
+            w = ttk.Combobox(frm, textvariable=v, values=("SE", "DIFF"), state="readonly",
+                             width=8 if touch else 10)
+        else:
+            w = ttk.Entry(frm, textvariable=v, width=10 if touch else 12)
+            if touch:
+                w.bind("<ButtonRelease-1>", lambda e, l=label, v=v, t=typ: numeric_keypad(setwin, l, v, t))
+        w.grid(row=r, column=c + 1, pady=4 if touch else 1)
 
     per_hz_var = tk.BooleanVar(value=bool(cfg["per_hz"]))
     ttk.Checkbutton(frm, text="White-noise curve per Hz (flat = flat speaker)", variable=per_hz_var).grid(
         row=rows, column=0, columnspan=4, sticky="w", pady=4)
+
+    def restore_defaults():           # only fills the fields; saved like any other change
+        for key, (v, _) in vars_.items():
+            v.set(str(DEFAULTS[key]))
+        per_hz_var.set(DEFAULTS["per_hz"])
+    restore = ttk.Button(frm, text="Restore defaults", command=restore_defaults)
+    if not touch:
+        restore.grid(row=rows + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
     def read_cfg():
         for key, (v, typ) in vars_.items():
@@ -332,19 +385,6 @@ def main():
             f"Leq over {cfg['duration_s']} s · peak frequency {fd/1000:.2f} kHz · "
             f"max {np.max(np.abs(v)):.3f} V" + ("  ⚠ CLIPPING: use a larger range" if clip else "")))
 
-    def do_calibrate():
-        root.after(0, lambda: info.set("Calibrating: calibrator on the microphone, recording 3 s…"))
-        v = daq.acquire(3.0); v = v - v.mean()
-        fs = cfg.get("rate_actual", cfg["rate"])
-        sos = signal.butter(4, max(cfg["highpass_hz"], 20), "highpass", fs=fs, output="sos")
-        vrms = np.sqrt(np.mean(signal.sosfiltfilt(sos, v) ** 2))
-        p_ref = P0 * 10 ** (cfg["calibrator_db"] / 20)
-        sens = vrms / p_ref * 1000
-        cfg["sensitivity_mv_pa"] = sens
-        json.dump({k: cfg[k] for k in DEFAULTS}, open(CONFIG_PATH, "w"), indent=1)
-        root.after(0, lambda: vars_["sensitivity_mv_pa"][0].set(f"{sens:.4f}"))
-        root.after(0, lambda: info.set(f"Sensitivity = {sens:.3f} mV/Pa (saved)"))
-
     def plot_curve(fr, db, title, ylabel="dB SPL"):
         ax.clear(); ax.semilogx(fr, db, "o-", ms=3)
         ax.set_xlabel("Frequency (Hz)"); ax.set_ylabel(ylabel); ax.set_title(title)
@@ -395,7 +435,6 @@ def main():
         root.destroy()
 
     actions = [("Measure dB", lambda: run_bg(do_measure)),
-               ("Calibrate (calibrator)", lambda: run_bg(do_calibrate)),
                ("Curve: white noise", lambda: run_bg(do_curve_external)),
                ("Curve: stepped tones", lambda: run_bg(do_curve_tones))]
     if not touch:
@@ -410,12 +449,12 @@ def main():
             try: read_cfg()
             except Exception as e: error("Settings", str(e)); return
             setwin.attributes("-fullscreen", False); setwin.withdraw()
+        restore.grid(row=rows + 1, column=0, columnspan=2, sticky="ew", pady=(16, 0), padx=(0, 8))
         ttk.Button(frm, text="✓ Save and close", command=close_settings).grid(
-            row=rows + 1, column=0, columnspan=4, sticky="ew", pady=(16, 0))
+            row=rows + 1, column=2, columnspan=2, sticky="ew", pady=(16, 0), padx=(8, 0))
         setwin.protocol("WM_DELETE_WINDOW", close_settings)
-        short = {"Calibrate (calibrator)": "Calibrate", "Curve: white noise": "Noise curve",
-                 "Curve: stepped tones": "Tone curve"}
-        ncol = 4 if sw >= 1000 else 3
+        short = {"Curve: white noise": "Noise curve", "Curve: stepped tones": "Tone curve"}
+        ncol = 6 if sw >= 1000 else 3
         items = [(short.get(t, t), fn, True) for t, fn in actions] + [
             ("Save CSV", save_csv, False), ("⚙ Settings", open_settings, True), ("✕ Quit", on_close, False)]
         for i, (text, fn, lock) in enumerate(items):

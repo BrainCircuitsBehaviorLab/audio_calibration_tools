@@ -2,7 +2,7 @@
 
 | File | Used on | Does |
 |---|---|---|
-| `spl_meter.py` | **Meter Pi** (in the box with the USB-1608GX and the mic) | measures dB, calibrates the mic, response curves, CSV |
+| `spl_meter.py` | **Meter Pi** (in the box with the USB-1608GX and the mic) | measures dB, response curves, CSV |
 | `wavs/white_noise.wav`, `wavs/stepped_tones.wav` | **Playback Pi** (the system being calibrated, with the Raspberry Pi DAC Pro) | test signals, played with `aplay` |
 | `make_wavs.py` | any computer | regenerates the WAVs (only needed to change their settings) |
 | `install.sh` | Meter Pi | installs everything with one command (see Install) |
@@ -13,8 +13,6 @@ Meter and playback are **not synchronised**; you just start one and then the oth
 ## spl_meter.py (meter Pi)
 - **Measure dB**: record for X s and show the average level (Leq, dB SPL, no weighting), to type into the
   sound-calibration software.
-- **Calibrate**: with an acoustic calibrator (e.g. 94 dB @ 1 kHz) on the microphone, compute and save the
-  microphone sensitivity (mV/Pa).
 - **Curve: white noise**: records for "White-noise record time" while white noise plays and plots the
   spectrum in 1/12-octave bands up to 40 kHz. With "per Hz" ticked, a flat speaker gives a flat curve.
 - **Curve: stepped tones**: records the whole tone sequence and measures the level of each tone (dB SPL).
@@ -78,8 +76,8 @@ calibration, set the amplitude/volume so the loudest tone stays below distortion
 
 ## Hardware notes
 - Connect the microphone **through its conditioner/preamp** (measurement mics need polarisation or IEPE power;
-  the USB-1608GX does not provide it). The sensitivity field is mV/Pa **at the DAQ input** (mic × preamp gain).
-  Easiest: use the *Calibrate* button with a calibrator once.
+  the USB-1608GX does not provide it). The sensitivity field is mV/Pa **at the DAQ input** (mic × preamp gain),
+  taken from the microphone's calibration certificate.
 - Sample rate ≥ 100 kS/s to measure up to 40 kHz (default 200 kS/s; the GX does up to 500 kS/s).
 - Pick the smallest input range (±1/2/5/10 V) that does not clip; the program warns if it clips.
 - **Playback Pi**: the WAVs are 192 kHz, so the DAC Pro can reproduce up to ~40 kHz; the amplifier and
@@ -109,8 +107,8 @@ Settings in spl_meter.py (the program defaults are the x1 column):
   ~55–65 dB. If everything reads ~20 dB too high, it is at x10: use 140.3.
 - **Point the microphone straight at the speaker, with the grid on.** It is a free-field mic: sound from the
   side reads low above ~5 kHz (≈ −9 dB at 20 kHz, −14 dB at 40 kHz at 90°).
-- The certificates are from 2017. These mics are very stable, but check with a ½" calibrator (94 dB, 1 kHz)
-  when you can: *Calibrate* should give ≈ 14 mV/Pa (x1) or ≈ 140 mV/Pa (x10).
+- The certificates are from 2017. These mics are very stable, but the absolute level has not been checked
+  with an acoustic calibrator since (the program has no calibration function).
 - If a Pi already has `~/.spl_meter.json` from earlier runs, those saved values override the defaults.
   Type the values above once in the GUI, or delete that file.
 
@@ -119,8 +117,8 @@ Settings in spl_meter.py (the program defaults are the x1 column):
 - The same certificate says the microphone ACO **7017**, SN **9606**, was **defective (damaged diaphragm)**.
   Check the serial number on the capsule that is mounted before using this system.
 - Wiring: CH0H + AGND, **no** CH0L–AGND bridge, so use **SE** mode only (or add the bridge).
-- TDT MA3 (optional extra gain): keep **BIAS off**. Include it when you calibrate, because its gain accuracy
-  is ±1 dB.
+- TDT MA3 (optional extra gain): keep **BIAS off**. Its gain accuracy is ±1 dB, and that error goes into the
+  measured level.
 
 ## Install — meter Pi (Raspberry Pi OS)
 A Raspberry Pi 4 (2 GB or more) is enough; use **64-bit Raspberry Pi OS with desktop** (not Lite) and the
@@ -144,10 +142,10 @@ no permanent keyboard or mouse.
 
 **Touch mode:** `~/splenv/bin/python spl_meter.py --touch` (add `--sim` to try it without the DAQ).
 - Full screen. The dB number and status are at the top, the plot in the middle and big buttons at the bottom:
-  Measure dB · Calibrate · Noise curve · Tone curve · Save CSV · ⚙ Settings · ✕ Quit.
+  Measure dB · Noise curve · Tone curve · Save CSV · ⚙ Settings · ✕ Quit.
 - The settings are in their own screen (**⚙ Settings**). **✓ Save and close** checks and saves them.
-  Typing on the touchscreen is awkward, so keep a small wireless keyboard with touchpad in the box for when
-  you change values. Day-to-day measuring only needs the buttons.
+  Tap a value to change it with the on-screen numeric keypad: no keyboard is needed.
+  **Restore defaults** puts back the values for System 1 at x1 (then press **✓ Save and close**).
 - Esc leaves full screen.
 - If the USB-1608GX is not connected when the program starts, it asks you to connect it and press **Retry**
   (it does not just close).
