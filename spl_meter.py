@@ -208,6 +208,18 @@ def tone_level(p, fs, f0, rel_bw=0.05):
 # --------------------------------------------------------------------------------------
 # GUI
 # --------------------------------------------------------------------------------------
+def go_fullscreen(window):
+    """Full screen, asked again if it did not take effect: the Raspberry Pi desktop can ignore
+    the request when the window is not on screen yet (e.g. at boot)."""
+    def ensure():
+        if (window.winfo_viewable() and (window.winfo_width() < window.winfo_screenwidth()
+                                         or window.winfo_height() < window.winfo_screenheight())):
+            window.attributes("-fullscreen", False)     # Tk only re-sends it after a change
+            window.attributes("-fullscreen", True)
+    window.attributes("-fullscreen", True)
+    for ms in (300, 1000, 3000):
+        window.after(ms, ensure)
+
 def numeric_keypad(window, label, var, typ):
     """On-screen number pad covering `window`; OK writes the value into `var`.
     (The Raspberry Pi on-screen keyboard does not pop up for Tk programs.)"""
@@ -283,7 +295,7 @@ def main():
         style.configure("TButton", padding=(12, 14))
         style.configure("TCheckbutton", padding=8)
         matplotlib.rcParams["font.size"] = 12
-        root.attributes("-fullscreen", True)
+        go_fullscreen(root)
         root.bind("<Escape>", lambda e: root.attributes("-fullscreen", False))
 
     vars_ = {}
@@ -443,7 +455,7 @@ def main():
         ttk.Button(btns, text="Save CSV", command=save_csv).pack(side="left", padx=4)
     else:
         def open_settings():
-            setwin.deiconify(); setwin.attributes("-fullscreen", True)
+            setwin.deiconify(); go_fullscreen(setwin)
             setwin.lift(); setwin.focus_force()
         def close_settings():
             try: read_cfg()
