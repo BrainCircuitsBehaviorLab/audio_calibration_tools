@@ -26,6 +26,16 @@ from scipy import signal
 
 P0 = 20e-6                       # reference pressure, Pa
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".spl_meter.json")
+CSV_DIR = os.path.join(os.path.expanduser("~"), "spl_curves")   # touch mode saves the curves here
+REPO_URL = "https://github.com/BrainCircuitsBehaviorLab/audio_calibration_tools.git"
+# shown before a curve is recorded: (WAV to play, how to start)
+CURVE_HELP = {
+    "noise": ("white_noise.wav",
+              "Run it, and when you hear the noise press Start here."),
+    "tones": ("stepped_tones.wav",
+              "Type the last command but do not press Enter yet.\n"
+              "Press Start here and, within 5 seconds, press Enter there."),
+}
 DEFAULTS = {
     "channel": 0,
     "input_mode": "SE",          # "SE" (single-ended) or "DIFF"
@@ -291,6 +301,7 @@ def main():
         import tkinter.font as tkfont
         for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"):
             tkfont.nametofont(name).configure(size=16)
+        tkfont.nametofont("TkFixedFont").configure(size=14)    # commands in the instructions
         style = ttk.Style(root)
         style.configure("TButton", padding=(12, 14))
         style.configure("TCheckbutton", padding=8)
@@ -351,21 +362,35 @@ def main():
     try: fig = Figure(figsize=(7, 4.2), dpi=100, layout="constrained"); constrained = True
     except TypeError: fig = Figure(figsize=(7, 4.2), dpi=100); constrained = False  # matplotlib < 3.6
     ax = fig.add_subplot(111)
-    canvas = FigureCanvasTkAgg(fig, master=root)
+    # one area for the three views: the dB number, the instructions before a curve, or the plot
+    center = ttk.Frame(root, width=700, height=420); center.grid_propagate(False)
+    center.rowconfigure(0, weight=1); center.columnconfigure(0, weight=1)
+    canvas = FigureCanvasTkAgg(fig, master=center)
+    canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+    panel = ttk.Frame(center); panel.grid(row=0, column=0, sticky="nsew")
+    box = ttk.Frame(panel); box.place(relx=0.5, rely=0.5, anchor="center")
+    message = tk.StringVar()
+    big_label = ttk.Label(box, textvariable=big, font=("Helvetica", 96 if touch else 64, "bold"))
+    message_label = ttk.Label(box, textvariable=message, justify="center")
+    guide = ttk.Frame(box)
+    guide_title = ttk.Label(guide); guide_title.pack(pady=(0, 8))
+    guide_code = ttk.Label(guide, font="TkFixedFont", justify="left"); guide_code.pack()
+    guide_foot = ttk.Label(guide, justify="center"); guide_foot.pack(pady=8)
+    guide_buttons = ttk.Frame(guide); guide_buttons.pack()
+    start_button = ttk.Button(guide_buttons, text="Start"); start_button.pack(side="left", padx=8)
+    cancel_button = ttk.Button(guide_buttons, text="Cancel"); cancel_button.pack(side="left", padx=8)
     btns = ttk.Frame(root, padding=6)
     if touch:                        # number + status on top, plot fills the middle, buttons below
         sw = root.winfo_screenwidth()
-        ttk.Label(root, textvariable=big, font=("Helvetica", 52, "bold")).grid(row=0, column=0)
-        ttk.Label(root, textvariable=info, wraplength=sw - 40, justify="center").grid(row=1, column=0)
-        canvas.get_tk_widget().grid(row=2, column=0, sticky="nsew", padx=8)
-        btns.grid(row=3, column=0, sticky="ew")
-        root.rowconfigure(2, weight=1); root.columnconfigure(0, weight=1)
+        ttk.Label(root, textvariable=info, wraplength=sw - 40, justify="center").grid(row=0, column=0)
+        center.grid(row=1, column=0, sticky="nsew", padx=8)
+        btns.grid(row=2, column=0, sticky="ew")
+        root.rowconfigure(1, weight=1); root.columnconfigure(0, weight=1)
     else:
-        ttk.Label(root, textvariable=big, font=("Helvetica", 40, "bold")).grid(row=1, column=0, columnspan=2)
-        ttk.Label(root, textvariable=info).grid(row=2, column=0, columnspan=2)
-        canvas.get_tk_widget().grid(row=0, column=1, padx=8)
-        btns.grid(row=3, column=0, columnspan=2)
-    last_curve = {"data": None}
+        center.grid(row=0, column=1, padx=8)
+        ttk.Label(root, textvariable=info).grid(row=1, column=0, columnspan=2)
+        btns.grid(row=2, column=0, columnspan=2)
+    last_curve = {"data": None, "kind": None}
 
     buttons = []                     # disabled while recording
     def busy(flag):
@@ -374,25 +399,65 @@ def main():
     def error(title, msg):
         messagebox.showerror(title, msg, parent=setwin if touch and setwin.winfo_viewable() else root)
 
-    def run_bg(fn):
+    # "back" redraws the last result (after Cancel or an error); "id" stops an old countdown
+    view = {"back": None, "id": 0}
+
+    def show_panel(*widgets):
+        view["id"] += 1
+        canvas.get_tk_widget().grid_remove(); panel.grid()
+        for w in (big_label, message_label, guide): w.pack_forget()
+        for w in widgets: w.pack(pady=4)
+
+    def show_value(value):
+        big.set(value); show_panel(big_label)
+        view["back"] = lambda: show_value(value)
+
+    def show_plot():
+        view["id"] += 1
+        panel.grid_remove(); canvas.get_tk_widget().grid()
+        root.update_idletasks()          # give the canvas its size before drawing
+        view["back"] = show_plot
+
+    def show_guide(kind, action):
+        wav, how = CURVE_HELP[kind]
+        guide_title.config(text="On the Raspberry Pi with the DAC Pro, open a terminal")
+        guide_code.config(text=f"# first time only:\ngit clone {REPO_URL}\n\n"
+                               f"cd audio_calibration_tools\naplay -D hw:CARD=DACPro wavs/{wav}")
+        guide_foot.config(text=how)
+        start_button.config(command=action)
+        info.set(""); show_panel(guide)
+
+    def show_recording(seconds, text):
+        show_panel(message_label)
+        shown, end = view["id"], time.time() + seconds
+        def tick():
+            if view["id"] != shown: return       # the result is already on the screen
+            left = int(np.ceil(end - time.time()))
+            message.set(text(left) if left > 0 else "Processing…")
+            root.after(200, tick)
+        tick()
+
+    def run_bg(fn, seconds, text):
         try: read_cfg()
         except Exception as e: error("Settings", str(e)); return
-        busy(True)
+        busy(True); info.set("")
+        show_recording(seconds(), text)
+        def failed(msg):
+            view["back"](); error("Error", msg)
         def worker():
             try: fn()
             except Exception as e:
                 msg = str(e)
-                root.after(0, lambda: error("Error", msg))
+                root.after(0, lambda: failed(msg))
             finally:
                 root.after(0, lambda: busy(False))
         threading.Thread(target=worker, daemon=True).start()
 
     def do_measure():
-        root.after(0, lambda: info.set(f"Recording {cfg['duration_s']} s…"))
         v = daq.acquire(cfg["duration_s"]); fs = cfg.get("rate_actual", cfg["rate"])
         p = to_pascal(v, cfg); L = leq_db(p); fd = dominant_freq(p, fs)
         clip = np.max(np.abs(v)) > 0.98 * cfg["range_v"]
-        root.after(0, lambda: big.set(f"{L:.1f} dB SPL"))
+        root.after(0, lambda: show_value(f"{L:.1f} dB SPL"))
         root.after(0, lambda: info.set(
             f"Leq over {cfg['duration_s']} s · peak frequency {fd/1000:.2f} kHz · "
             f"max {np.max(np.abs(v)):.3f} V" + ("  ⚠ CLIPPING: use a larger range" if clip else "")))
@@ -401,31 +466,31 @@ def main():
         ax.clear(); ax.semilogx(fr, db, "o-", ms=3)
         ax.set_xlabel("Frequency (Hz)"); ax.set_ylabel(ylabel); ax.set_title(title)
         ax.grid(True, which="both", alpha=.3); ax.set_xlim(cfg["f_min"], cfg["f_max"])
+        show_plot()
         if not constrained: fig.tight_layout()
         canvas.draw()
 
     def do_curve_external():
-        root.after(0, lambda: info.set(
-            f"Recording {cfg['curve_duration_s']} s (the white noise must already be playing)…"))
         v = daq.acquire(cfg["curve_duration_s"]); fs = cfg.get("rate_actual", cfg["rate"])
         p = to_pascal(v, cfg)
         bands = band_levels(p, fs, cfg["f_min"], cfg["f_max"], per_hz=cfg["per_hz"])
-        last_curve["data"] = bands
+        last_curve.update(data=bands, kind="noise")
         ylab = "dB SPL / Hz (density)" if cfg["per_hz"] else "dB SPL per 1/12 octave"
         root.after(0, lambda: plot_curve(bands[:, 0], bands[:, 1],
                                          f"Spectrum, total {leq_db(p):.1f} dB SPL", ylab))
         root.after(0, lambda: info.set("Curve ready (Save CSV to keep it)"))
 
+    def tones_seconds():                  # whole sequence + margin to start the playback
+        n = len(tone_frequencies(cfg["f_min"], cfg["f_max"], cfg["steps_per_oct"]))
+        return n * (cfg["tone_s"] + cfg["gap_s"]) + 8.0
+
     def do_curve_tones():
         freqs = tone_frequencies(cfg["f_min"], cfg["f_max"], cfg["steps_per_oct"])
-        T = len(freqs) * (cfg["tone_s"] + cfg["gap_s"]) + 8.0
         cfg["_sim"] = "tones"
-        root.after(0, lambda: info.set(
-            f"Recording {T:.0f} s: start stepped_tones.wav on the playback Pi now ({len(freqs)} tones)…"))
-        v = daq.acquire(T); cfg["_sim"] = None
+        v = daq.acquire(tones_seconds()); cfg["_sim"] = None
         fs = cfg.get("rate_actual", cfg["rate"])
         res = tones_from_recording(to_pascal(v, cfg), fs, freqs, cfg["tone_s"])
-        last_curve["data"] = res
+        last_curve.update(data=res, kind="tones")
         ok = np.isfinite(res[:, 1]).sum()
         root.after(0, lambda: plot_curve(res[:, 0], res[:, 1], "Response, stepped tones"))
         root.after(0, lambda: info.set(
@@ -435,20 +500,44 @@ def main():
     def save_csv():
         if last_curve["data"] is None:
             messagebox.showinfo("CSV", "No curve yet.", parent=root); return
-        fn = filedialog.asksaveasfilename(parent=root, defaultextension=".csv",
-                                          filetypes=[("CSV", "*.csv")])
-        if fn:
+        if touch:                     # no keyboard to type a name: date and time, one tap
+            name = f"{last_curve['kind']}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+            fn = os.path.join(CSV_DIR, name)
+        else:
+            fn = filedialog.asksaveasfilename(parent=root, defaultextension=".csv",
+                                              filetypes=[("CSV", "*.csv")])
+        if not fn: return
+        try:
+            if touch: os.makedirs(CSV_DIR, exist_ok=True)
             with open(fn, "w", newline="") as fh:
                 w = csv.writer(fh); w.writerow(["frequency_hz", "db_spl"])
                 w.writerows(last_curve["data"].tolist())
+        except OSError as e:
+            error("CSV", str(e)); return
+        info.set(f"Saved: {fn}")
 
     def on_close():
         if hasattr(daq, "close"): daq.close()
         root.destroy()
 
-    actions = [("Measure dB", lambda: run_bg(do_measure)),
-               ("Curve: white noise", lambda: run_bg(do_curve_external)),
-               ("Curve: stepped tones", lambda: run_bg(do_curve_tones))]
+    def recording(left):
+        return f"Recording… {left} s left"
+
+    def measure():
+        run_bg(do_measure, lambda: cfg["duration_s"],
+               lambda left: f"Measuring for {cfg['duration_s']:g} s…")
+
+    def noise_curve():
+        show_guide("noise", lambda: run_bg(do_curve_external, lambda: cfg["curve_duration_s"], recording))
+
+    def tone_curve():
+        show_guide("tones", lambda: run_bg(do_curve_tones, tones_seconds, recording))
+
+    cancel_button.config(command=lambda: view["back"]())
+    show_value("— dB SPL")
+    actions = [("Measure dB", measure),
+               ("Curve: white noise", noise_curve),
+               ("Curve: stepped tones", tone_curve)]
     if not touch:
         for text, fn in actions:
             b = ttk.Button(btns, text=text, command=fn); b.pack(side="left", padx=4); buttons.append(b)

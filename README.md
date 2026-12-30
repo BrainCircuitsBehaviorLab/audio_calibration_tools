@@ -13,11 +13,15 @@ Meter and playback are **not synchronised**; you just start one and then the oth
 ## spl_meter.py (meter Pi)
 - **Measure dB**: record for X s and show the average level (Leq, dB SPL, no weighting), to type into the
   sound-calibration software.
-- **Curve: white noise**: records for "White-noise record time" while white noise plays and plots the
-  spectrum in 1/12-octave bands up to 40 kHz. With "per Hz" ticked, a flat speaker gives a flat curve.
-- **Curve: stepped tones**: records the whole tone sequence and measures the level of each tone (dB SPL).
-  Tones that do not stand out from the background (speaker can't reach them) are left empty.
-- **Save CSV** of the last curve.
+- **Curve: white noise**: shows what to play and, after **Start**, records for "White-noise record time"
+  while white noise plays and plots the spectrum in 1/12-octave bands up to 40 kHz. With "per Hz" ticked, a
+  flat speaker gives a flat curve.
+- **Curve: stepped tones**: shows what to play and, after **Start**, records the whole tone sequence and
+  measures the level of each tone (dB SPL). Tones that do not stand out from the background (speaker can't
+  reach them) are left empty.
+- **Save CSV** of the last curve (columns `frequency_hz`, `db_spl`). In touch mode one tap saves it, without
+  asking for a name, as `~/spl_curves/tones_DATE_TIME.csv` or `noise_DATE_TIME.csv`. To copy them to another
+  computer: `scp 'pi@raspberrypi.local:spl_curves/*.csv' .`
 
 Settings are saved in `~/.spl_meter.json`. Try it without hardware: `python3 spl_meter.py --sim`.
 
@@ -67,10 +71,11 @@ calibration, set the amplitude/volume so the loudest tone stays below distortion
 ## How to run a curve
 **White noise**
 1. Playback Pi: `aplay -D hw:CARD=DACPro wavs/white_noise.wav` (noise starts after 2 s and lasts 10 s).
-2. Meter: once you hear the noise, press **Curve: white noise** (records 5 s, so it fits inside the 10 s).
+2. Meter: press **Curve: white noise** and, once you hear the noise, **Start** (records 5 s, so it fits
+   inside the 10 s).
 
 **Stepped tones**
-1. Meter: press **Curve: stepped tones**. It records for the sequence length + 8 s (≈ 44 s with the defaults).
+1. Meter: press **Curve: stepped tones**, then **Start**. It records for the sequence length + 8 s (≈ 44 s with the defaults).
 2. Playback Pi: within the next ~5 s, run `aplay -D hw:CARD=DACPro wavs/stepped_tones.wav`.
 3. The meter finds each tone by itself in the recording (no sync cable needed).
 
@@ -153,7 +158,8 @@ Meant for a Pi inside the calibration box with the official **Raspberry Pi Touch
 no permanent keyboard or mouse.
 
 **Touch mode:** `~/splenv/bin/python spl_meter.py --touch` (add `--sim` to try it without the DAQ).
-- Full screen. The dB number and status are at the top, the plot in the middle and big buttons at the bottom:
+- Full screen. The status is at the top, big buttons at the bottom and, in the middle, the dB number (after
+  *Measure dB*), the instructions and countdown of a curve, or its plot. Buttons:
   Measure dB · Noise curve · Tone curve · Save CSV · ⚙ Settings · ✕ Quit.
 - The settings are in their own screen (**⚙ Settings**). **✓ Save and close** checks and saves them.
   Tap a value to change it with the on-screen numeric keypad: no keyboard is needed.
@@ -205,7 +211,7 @@ measurements. Play each tone (`afplay tone_loud.wav` on a Mac) and press **Measu
 Reference (30 Dec 2026, channel 3, MacBook speakers): quiet / loud tone = **58.7 / 66.7 dB** on the meter and
 63 / 69 dB on the phone app.
 
-**3. Curve:** press **Tone curve** and, within 5 s, play `wavs/stepped_tones.wav` on the computer. Points
+**3. Curve:** press **Tone curve**, then **Start** and, within 5 s, play `wavs/stepped_tones.wav` on the computer. Points
 appear up to about 20 kHz (computer speakers and sound card stop there); repeating it should give almost the
 same curve.
 
