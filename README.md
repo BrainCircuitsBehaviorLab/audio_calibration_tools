@@ -163,6 +163,8 @@ no permanent keyboard or mouse.
 - Full screen. The status is at the top, big buttons at the bottom and, in the middle, the dB number (after
   *Measure dB*), the instructions and countdown of a curve, or its plot. Buttons:
   Measure dB · Noise curve · Tone curve · Save CSV · ⚙ Settings · ✕ Quit.
+- **✕ Quit** asks what to do: **Exit to desktop**, **Power off** (shuts the Raspberry Pi down; to switch it
+  on again, unplug the power and plug it back in) or **Cancel**.
 - The settings are in their own screen (**⚙ Settings**). **✓ Save and close** checks and saves them.
   Tap a value to change it with the on-screen numeric keypad: no keyboard is needed.
   **Restore defaults** puts back the values for System 1 on conditioner channel 3 (then press **✓ Save and close**).
@@ -177,7 +179,8 @@ cd ~/audio_calibration_tools
 ./install_autostart.sh --remove       # undo
 ```
 It uses `~/splenv/bin/python`. Use `PYTHON=/path/to/python ./install_autostart.sh` for another one.
-It needs desktop auto-login (`sudo raspi-config` → *System Options* → *Boot / Auto Login*).
+It needs desktop auto-login (`sudo raspi-config` → *System Options* → *Boot / Auto Login*). It also makes the
+file manager open launchers without asking *Execute / Open* (for every executable file, not only this one).
 
 - Touch Display 2 is portrait by default: rotate it to landscape in *Preferences → Screen Configuration*
   (right-click the screen → Orientation). The layout also works in portrait.

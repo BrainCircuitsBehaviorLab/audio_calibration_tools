@@ -41,6 +41,12 @@ Categories=Utility;
 EOF
 cp "$MENU" "$AUTO"
 cp "$MENU" "$ICON"
+# Open the desktop icon on double tap, without asking "Execute / Open"
+# (same as File Manager > Edit > Preferences > General > "Don't ask options on launch executable file")
+FM="$HOME/.config/libfm/libfm.conf"
+mkdir -p "$(dirname "$FM")"
+grep -q '^\[config\]' "$FM" 2>/dev/null || printf '[config]\n' >> "$FM"
+awk '/^quick_exec=/{next} {print} /^\[config\]/{print "quick_exec=1"}' "$FM" > "$FM.tmp" && mv "$FM.tmp" "$FM"
 echo "Installed. spl_meter will start in touch mode at the next login/reboot."
 echo "  menu entry: $MENU"
 echo "  autostart:  $AUTO"

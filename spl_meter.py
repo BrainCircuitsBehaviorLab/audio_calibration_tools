@@ -20,7 +20,7 @@ Run:  python3 spl_meter.py          (real DAQ)
                                      with a numeric keypad; for a small touchscreen; can be
                                      combined with --sim)
 """
-import json, os, sys, threading, time, csv
+import json, os, subprocess, sys, threading, time, csv
 import numpy as np
 from scipy import signal
 
@@ -395,6 +395,7 @@ def main():
     guide_buttons = ttk.Frame(guide); guide_buttons.pack()
     start_button = ttk.Button(guide_buttons, text="Start"); start_button.pack(side="left", padx=8)
     cancel_button = ttk.Button(guide_buttons, text="Cancel"); cancel_button.pack(side="left", padx=8)
+    off_button = ttk.Button(guide_buttons, text="Power off")   # only shown when quitting
     btns = ttk.Frame(root, padding=6)
     if touch:                        # number + status on top, plot fills the middle, buttons below
         sw = root.winfo_screenwidth()
@@ -440,7 +441,7 @@ def main():
         guide_code.config(text=f"# first time only:\ngit clone {REPO_URL}\n\n"
                                f"cd audio_calibration_tools\naplay -D hw:CARD=DACPro wavs/{wav}")
         guide_foot.config(text=how)
-        start_button.config(command=action)
+        start_button.config(text="Start", command=action); off_button.pack_forget()
         info.set(""); show_panel(guide)
 
     def show_recording(seconds, text):
@@ -570,10 +571,28 @@ def main():
         ttk.Button(frm, text="✓ Save and close", command=close_settings).grid(
             row=rows + 1, column=2, columnspan=2, sticky="ew", pady=(16, 0), padx=(8, 0))
         setwin.protocol("WM_DELETE_WINDOW", close_settings)
+        def ask_quit():                # same panel as the curves: big buttons, no accidental taps
+            guide_title.config(text="Quit the SPL meter?")
+            guide_code.config(text="")
+            guide_foot.config(text="After powering off, unplug the power and plug it back in to switch on again.")
+            start_button.config(text="Exit to desktop", command=on_close)
+            off_button.config(command=power_off); off_button.pack(side="left", padx=8, before=cancel_button)
+            info.set(""); show_panel(guide)
+        def power_off():
+            problem = ""
+            for cmd in (["systemctl", "poweroff"], ["sudo", "-n", "systemctl", "poweroff"]):
+                try:
+                    r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                    if r.returncode == 0:
+                        message.set("Powering off…"); show_panel(message_label); return
+                    problem = r.stderr.strip()
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    problem = str(e)
+            view["back"](); error("Power off", f"Could not power off:\n{problem}")
         short = {"Curve: white noise": "Noise curve", "Curve: stepped tones": "Tone curve"}
         ncol = 6 if sw >= 1000 else 3
         items = [(short.get(t, t), fn, True) for t, fn in actions] + [
-            ("Save CSV", save_csv, False), ("⚙ Settings", open_settings, True), ("✕ Quit", on_close, False)]
+            ("Save CSV", save_csv, False), ("⚙ Settings", open_settings, True), ("✕ Quit", ask_quit, False)]
         for i, (text, fn, lock) in enumerate(items):
             b = ttk.Button(btns, text=text, command=fn)
             b.grid(row=i // ncol, column=i % ncol, sticky="nsew", padx=4, pady=4)
