@@ -17,8 +17,10 @@ Meter and playback are **not synchronised**; you just start one and then the oth
   while white noise plays and plots the spectrum in 1/12-octave bands up to 40 kHz. With "per Hz" ticked, a
   flat speaker gives a flat curve.
 - **Curve: stepped tones**: shows what to play and, after **Start**, records the whole tone sequence and
-  measures the level of each tone (dB SPL). Tones that do not stand out from the background (speaker can't
-  reach them) are left empty.
+  measures the level of each tone (dB SPL). Each tone is measured in a narrow band, so it can be read well
+  below the total room level; tones that do not stand out from the background in their band are left empty
+  (e.g. the speaker can't reach them). Low tones are only a few Hz apart: if one is ~20 dB weaker than its
+  neighbours, below ~150 Hz it can still read a few dB too high.
 - **Save CSV** of the last curve (columns `frequency_hz`, `db_spl`). In touch mode one tap saves it, without
   asking for a name, as `~/spl_curves/tones_DATE_TIME.csv` or `noise_DATE_TIME.csv`. To copy them to another
   computer: `scp 'pi@raspberrypi.local:spl_curves/*.csv' .`

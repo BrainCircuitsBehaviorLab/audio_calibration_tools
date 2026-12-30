@@ -189,23 +189,39 @@ def band_levels(p, fs, f_min, f_max, frac=12, per_hz=False):
         out.append((fc, 10 * np.log10(val / P0 ** 2)))
     return np.array(out)
 
-def tones_from_recording(p, fs, freqs, tone_s, rel_bw=0.04):
+def tones_from_recording(p, fs, freqs, tone_s, rel_bw=0.04, low_hz=3000.0):
     """Level (dB SPL) of each tone in a long recording of the whole sequence.
-    For each frequency: band power over time (spectrogram), averaged over ~60 % of a tone,
-    maximum over time. NaN if the tone does not stand out from the background (> 6 dB)."""
-    nper = 4096 if fs <= 250000 else 8192
-    f, t, sxx = signal.spectrogram(p, fs, nperseg=nper, noverlap=nper // 2, scaling="density")
-    df = f[1] - f[0]; dt = t[1] - t[0]
-    win = max(1, int(0.6 * tone_s / dt))
+    For each frequency: power in a narrow band over time, maximum over time. NaN if the tone does not
+    stand out from the background (> 6 dB; > 8 dB below 150 Hz).
+    Low tones are only a few Hz apart, so below `low_hz` the signal is downsampled and analysed with long
+    windows (65 % of a tone): otherwise each band would also pick up the neighbouring tones."""
+    def analyse(x, rate, nper, overlap, smooth_s, f_list):
+        f, t, sxx = signal.spectrogram(x, rate, nperseg=nper, noverlap=overlap, scaling="density")
+        df = f[1] - f[0]; dt = t[1] - t[0]
+        win = max(1, int(smooth_s / dt))
+        out = []
+        for f0 in f_list:
+            hw = max(rel_bw * f0, 2.0 * df)          # at least the Hann main lobe (+-2 bins)
+            m = (f >= f0 - hw) & (f <= f0 + hw)
+            band = sxx[m].sum(0) * df
+            smooth = np.convolve(band, np.ones(win) / win, mode="valid")
+            peak = smooth.max(); floor = np.median(band)
+            db = 10 * np.log10(peak / P0 ** 2)
+            min_ratio = 6.0 if f0 < 150 else 4.0    # the lowest bands are noisier: ask for more
+            out.append((f0, db if peak > min_ratio * floor else np.nan))
+        return out
+
+    low = freqs[freqs < low_hz]; high = freqs[freqs >= low_hz]
     out = []
-    for f0 in freqs:
-        hw = max(rel_bw * f0, 2.5 * df)          # at least the Hann main lobe (+-2 bins)
-        m = (f >= f0 - hw) & (f <= f0 + hw)
-        band = sxx[m].sum(0) * df
-        smooth = np.convolve(band, np.ones(win) / win, mode="valid")
-        peak = smooth.max(); floor = np.median(band)
-        db = 10 * np.log10(peak / P0 ** 2)
-        out.append((f0, db if peak > 4 * floor else np.nan))
+    if len(low):
+        q = max(1, int(fs // (4 * low_hz)))          # keep the rate >= 4 x low_hz
+        x = signal.resample_poly(p, 1, q) if q > 1 else p
+        rate = fs / q
+        nper = int(0.65 * tone_s * rate)
+        out += analyse(x, rate, nper, nper - nper // 8, 0.25 * tone_s, low)
+    if len(high):
+        nper = 4096 if fs <= 250000 else 8192
+        out += analyse(p, fs, nper, nper // 2, 0.6 * tone_s, high)
     return np.array(out)
 
 def tone_level(p, fs, f0, rel_bw=0.05):
