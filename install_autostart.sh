@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start spl_meter.py in touch mode (full screen) when the Raspberry Pi desktop starts,
-# and add an "SPL meter" entry to the desktop menu.
+# and add an "SPL meter" entry to the desktop menu and a shortcut on the desktop.
 #
 #   ./install_autostart.sh            install (uses ~/splenv/bin/python)
 #   PYTHON=/path/to/python ./install_autostart.sh
@@ -12,9 +12,11 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 PY="${PYTHON:-$HOME/splenv/bin/python}"
 AUTO="$HOME/.config/autostart/spl_meter.desktop"
 MENU="$HOME/.local/share/applications/spl_meter.desktop"
+DESKTOP="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"   # name depends on the language
+ICON="$DESKTOP/spl_meter.desktop"
 
 if [ "$1" = "--remove" ]; then
-    rm -f "$AUTO" "$MENU"
+    rm -f "$AUTO" "$MENU" "$ICON"
     echo "Removed: spl_meter will no longer start automatically."
     exit 0
 fi
@@ -25,7 +27,7 @@ if [ ! -x "$PY" ]; then
     exit 1
 fi
 
-mkdir -p "$(dirname "$AUTO")" "$(dirname "$MENU")"
+mkdir -p "$(dirname "$AUTO")" "$(dirname "$MENU")" "$DESKTOP"
 cat > "$MENU" <<EOF
 [Desktop Entry]
 Type=Application
@@ -38,7 +40,9 @@ Terminal=false
 Categories=Utility;
 EOF
 cp "$MENU" "$AUTO"
+cp "$MENU" "$ICON"
 echo "Installed. spl_meter will start in touch mode at the next login/reboot."
 echo "  menu entry: $MENU"
 echo "  autostart:  $AUTO"
+echo "  shortcut:   $ICON"
 echo "Undo with:    $0 --remove"

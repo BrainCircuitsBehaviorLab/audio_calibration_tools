@@ -29,10 +29,10 @@ CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".spl_meter.json")
 DEFAULTS = {
     "channel": 0,
     "input_mode": "SE",          # "SE" (single-ended) or "DIFF"
-    "range_v": 1.0,              # +-10, +-5, +-2 or +-1 V (1 V: PCB 378A06 with 482C15 at x1)
+    "range_v": 1.0,              # +-10, +-5, +-2 or +-1 V (1 V: PCB 378A06 with 482C15 at x10)
     "rate": 200000,              # samples/s (USB-1608GX: up to 500 kS/s; >= 100 kS/s for 40 kHz)
-    "sensitivity_mv_pa": 14.02,  # mic sensitivity (mV/Pa) incl. conditioner gain; 14.02 = PCB 378A06
-                                 # SN 132931 (2017 certificate) with 482C15 at x1 (x10 -> 140.3)
+    "sensitivity_mv_pa": 140.3,  # mic sensitivity (mV/Pa) incl. conditioner gain; 140.3 = PCB 378A06
+                                 # SN 132931 (14.02, 2017 certificate) x 10 (482C15 channel 3)
     "duration_s": 1.0,           # recording time for "Measure dB"
     "highpass_hz": 20.0,         # removes DC/drift before computing the level
     "curve_duration_s": 5.0,     # recording time for the external-source curve
